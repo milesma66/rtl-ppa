@@ -1,12 +1,61 @@
 # rtl-orfs
 
-在 Codex 中用 `$rtl-orfs` 做 SystemVerilog 严格 lint、ASIC RTL 综合、综合后时序与面积评估，以及基于 VCD/SAIF 的功耗估算和独立的功能等价检查。
+在 Codex 中用 `$rtl-orfs` 探索 RTL 微架构、验证功能，并在相同约束下比较功耗、性能与面积（PPA）。可以从一份新规格开始，也可以只检查已有模块，或在保持接口逐拍等价的前提下优化时序。
 
-## 使用
+## 快速开始
 
-1. 在 Codex 中打开本仓库，或把完整的 [`.agents/skills/rtl-orfs/`](.agents/skills/rtl-orfs/) 复制到目标 RTL 仓库的 `.agents/skills/` 下，保留 `references/`。
-2. 在目标项目中调用 `$rtl-orfs`，提供顶层、RTL 文件列表和时钟约束。优先用项目已有工具、库和入口；没有指定工艺时，新 ASAP7 基线用 **7.5T RVT TT**。
-3. 默认只做到综合，不跑布局布线。使用 ORFS 时需要项目环境已配置 ORFS 及相应工具和工艺库，本仓库不打包这些依赖。
+1. 在 Codex 中打开本仓库，或将完整的 [`.agents/skills/rtl-orfs/`](.agents/skills/rtl-orfs/) 目录复制到目标项目的 `.agents/skills/` 下，保留子目录。
+2. 提供设计规格或已有 RTL。若项目已有顶层、文件清单、宏、参数、SDC 和验证入口，请指明相应路径。
+3. 在请求中写明**哪些行为必须保持、哪些结构允许改变、优先优化什么**。可以直接按下面的例子改写。
 
-- [技能入口与运行命令](.agents/skills/rtl-orfs/SKILL.md)
-- [可选：本地 DC 反馈校准](.agents/skills/rtl-orfs/references/dc-correlation.md)。每次回传先追加到项目私有反馈记录，下一轮选候选前先读记录，按流水级对照时序与面积并校准排序。只比较云端 ORFS 与本地 DC 目标库，不加跑 DC + ASAP7；交付以本地 DC 实测为准。工艺库和受限报告留在本地。
+### 从规格探索架构
+
+```text
+使用 $rtl-orfs 设计一个 32 抽头定系数 FIR 滤波器。
+每拍接收一个样本，输出延迟固定为 6 拍，中间计算不能截断。
+允许改变数据流和运算组织。先估算吞吐上限和面积主项，
+再实现并验证有竞争力的方案，在满足时序的前提下优先降低面积。
+```
+
+### 保持逐拍行为，优化时序
+
+```text
+使用 $rtl-orfs 优化现有 SRAM 控制器。保持每拍握手、读写顺序、
+返回延迟和复位行为，不增加流水级，不放宽 SDC。
+比较修改前后的全局 WNS、TNS、hold、违例端点和面积，
+检查关键路径是否转移到上游，并尝试逐拍等价验证。
+```
+
+### 只做检查
+
+```text
+使用 $rtl-orfs 按项目文件清单和宏配置展开顶层，执行严格 SystemVerilog lint。
+列出错误、未豁免警告和复现命令，不改 RTL，不运行综合。
+```
+
+## 如何选择与验证方案
+
+- **开放式设计**有足够选择空间时，先比较至少三种实质不同的架构。用理论边界、周期模型或小实验筛选。允许重构且要求实现时，至少实测一种可行的独立替代结构。
+- **多轮优化**保留可回退的基线。连续两轮全局 WNS 无实质改善、同一逻辑锥已做三轮局部修改，或瓶颈反复迁移时，重新检查状态组织、数据流和流水级边界。
+- **验证与交付**按约定的观察点选择事务级检查、逐拍回归和适用的形式验证。单次评估或指定小修跳过架构枚举。放宽假设的实验仅用于诊断。
+
+## 工具与结果口径
+
+优先使用项目现有流程。使用 OpenROAD Flow Scripts（ORFS）时，需自行配置工具和工艺库。项目未指定工艺且新建 ASAP7 基线时，使用 **7.5T RVT TT**。默认只做到综合，不运行布局布线。
+
+比较候选时固定工具、库、约束、评估阶段和工作负载。估算平均功率时，每版使用与其网表匹配的 VCD 或 SAIF，并报告活动标注覆盖率。综合后估算不含布线提取寄生。
+
+有本地 Synopsys DC 反馈时，按流水级和逻辑段比较云端 ORFS 与本地目标库实测，记录偏差并调整候选排序。目标工艺验收以本地实测为准。项目探索记录、工艺库和受限报告保留在私有环境。
+
+## 使用指南
+
+| 任务 | 参考文档 |
+| --- | --- |
+| 查看流程、默认配置和运行命令 | [技能入口](.agents/skills/rtl-orfs/SKILL.md) |
+| 比较数据流、状态组织和资源分配 | [微架构探索](.agents/skills/rtl-orfs/references/architecture-exploration.md) |
+| 估算性能极限，判断瓶颈的影响 | [性能建模与反事实实验](.agents/skills/rtl-orfs/references/performance-modeling.md) |
+| 分析信息到达时间，重划流水级 | [时序架构](.agents/skills/rtl-orfs/references/microarchitecture-timing.md) |
+| 减少冗余状态、搬移和无效活动 | [面积与功耗](.agents/skills/rtl-orfs/references/area-power-architecture.md) |
+| 筛选候选，判断何时重审架构 | [优化与退出规则](.agents/skills/rtl-orfs/references/optimization-policy.md) |
+| 选择观察点与证明方法 | [功能与等价验证](.agents/skills/rtl-orfs/references/verification.md) |
+| 用目标工艺实测校准候选排序 | [本地 DC 反馈校准](.agents/skills/rtl-orfs/references/dc-correlation.md) |
