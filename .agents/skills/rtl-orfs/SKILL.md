@@ -1,13 +1,29 @@
 ---
 name: rtl-orfs
-description: 使用项目流程或 OpenROAD Flow Scripts（ORFS）完成 SystemVerilog 严格语法与 lint 检查、ASIC RTL 综合、综合网表时序与面积评估、VCD/SAIF 驱动的综合后平均功耗，以及用 Yosys SAT 验证 RTL 属性和修改前后的等价性。用于 SystemVerilog 开发、功能回归和 PPA 对比。 支持基于本地 Synopsys DC/目标库反馈的逐级时序与面积校准和候选重排。
+description: 用于 SystemVerilog / Verilog RTL 开发、微架构设计空间探索（DSE）、性能建模、吞吐与延迟优化、ASIC 时序收敛和 PPA 迭代。支持按项目流程或 ORFS 执行严格 lint、综合与全局时序面积评估、VCD/SAIF 平均功耗、功能回归、Yosys SAT 属性与等价检查，以及本地 Synopsys DC 反馈校准。适用于新设计、结构重构、局部修复和单次评估。
 ---
 
 # RTL / ORFS
 
 以项目现有的顶层、文件列表及顺序、宏、参数、库、时钟约束和验证入口为准。保持逐周期接口约定、复位、握手与延迟，除非任务明确变更。默认只走到综合，不进入 floorplan、placement、CTS 或 routing。
 
-## 综合前：严格语法与 lint（必过）
+## 先选任务范围
+
+先提取用户的验收目标、硬约束、允许变化的行为和预算。区分规范要求、现有实现习惯与诊断假设。已有 DC 反馈时在挑候选前执行下方校准流程。
+
+- **单次评估或指定小修**。直接做请求的分析、lint、验证、综合或修复。跳过架构枚举和多轮台账。
+- **限定等价的优化**。锁定观察点和逐拍承诺，允许重组内部计算。多轮任务执行[候选与停滞规则](references/optimization-policy.md)。用户仅锁定接口行为时，不自动冻结全部内部状态。
+- **开放式设计或 PPA 重构**。把已有架构视为基线。先读[架构探索与台账](references/architecture-exploration.md)和[候选与停滞规则](references/optimization-policy.md)。有选择空间时先比较至少三种实质不同的方案，用低成本实验筛选，再实现有竞争力的方案。允许重构且要求实现时，至少实测一个独立可行替代结构。记录受约束排除的方案。每轮对照私有台账；连续两轮全局裕量无实质改善、同锥局部修改三轮、瓶颈反复迁移或收益停滞时，主动重审架构。
+- **诊断实验**。隔离假设与产物。正式候选始终遵守硬约束，不得以诊断结果申报达标。
+
+按目标读取下列指南，可同时适用。执行用户要求的实现与测试，不以列出构想结束优化任务。
+
+- 吞吐、延迟、资源争用或反馈受限时，用[性能建模](references/performance-modeling.md)估计极限并做反事实实验。
+- 时序或流水分级任务先用[信息可用时刻与流水级](references/microarchitecture-timing.md)检查可消除、可提前和可并行的计算，再优化逻辑实现。
+- 面积、存储或功耗任务读[面积与功耗架构](references/area-power-architecture.md)，检查数据生命周期、状态冗余和无效活动。
+- 实现变更或验证任务按[验证模式](references/verification.md)确定参考模型、观察点和证明义务。保留下方严格检查。
+
+## 综合前的严格语法与 lint 检查（必过）
 
 1. 在综合前检查本次要比较的每个 RTL 版本，交付前对最终版本重跑。优先用项目现有的严格 lint；没有时用 Verilator 执行 SystemVerilog 解析、顶层展开和 lint。使用与综合相同的 RTL 文件顺序、顶层、include、define、参数及必要的 IP 接口声明；检查本次实际交付的配置，不用单文件解析代替完整展开。
 2. 在项目工作目录运行，例如 `verilator --lint-only --sv -Wall --top-module "$top" -f "$filelist"`。文件清单应包含项目的源文件、include 和宏；若综合有顶层参数覆盖，按工具要求传入同样的值（Verilator 用 `-GNAME=value`）。记录版本、命令、退出码和日志。
@@ -20,9 +36,9 @@ description: 使用项目流程或 OpenROAD Flow Scripts（ORFS）完成 SystemV
 2. 沿用项目 PDK、Vt 和角。没有项目指定时，新 ASAP7 基准使用 ORFS 原生 7.5T RVT TT：`PLATFORM=asap7`、`ASAP7_USE_VT=RVT`、`CORNER=TC`。不要依赖 ORFS 的默认角。6T 仅用于项目明确指定或复现旧结果；迁移时重跑 7.5T 基线。
 3. 使用真实的 `DESIGN_NAME`、有序 `VERILOG_FILES`、`SDC_FILE`，以及项目需要的 include、define 和参数。用绝对路径，或遵循项目自己的路径约定。先检查实际工具和 ORFS 版本、有效 Liberty 与约束。分别保留基线和候选的结果，必要时使用不同 `FLOW_VARIANT`。
 4. `make -C "$ORFS_ROOT/flow" DESIGN_CONFIG="$config" synth` 生成 `1_2_yosys.v`；`synth-report` 依赖综合并生成综合后报告（通常为 `1_Post_synthesis.rpt`）。检查 setup/hold、WNS/TNS、关键路径、单元面积、未约束路径和库的单位；缺失的数据不要猜。基线和候选使用同样的库、工具、约束、阶段及评估规则，并留存实际命令、版本、输入及报告。
-5. 模型根据关键路径和单元构成决定要试的候选、预算和停止条件；不设置固定候选集或 sweep。做归因时一次只改变一个因素。优先做有针对性的 RTL 修改，先保留可比较的基线，不把工艺库或分析阶段的差异当成 RTL 改进。
+5. 根据理论差距、模型、全局及分组路径、单元构成、活动和目标库反馈选择候选。先看架构级取舍，再按单因素实验归因。检查瓶颈迁移及上下游负载，保持可回退版本。禁止放宽约束、隐藏路径或改动评估口径来达标。
 
-## 可选：本地 DC 校准
+## 本地 DC 校准（有反馈时）
 
 有本地 DC 反馈或明确要求对照目标工艺时，先读 [dc-correlation](references/dc-correlation.md)。每次回传先追加到项目私有反馈记录；新任务或下一轮选候选前先读取并引用相关记录，用匹配的 A/B 数据逐级归因、预估 DC 收益并重排候选。只跑云端代理与本地目标库两侧，不加跑 DC + ASAP7。缺少配对证据时标为未校准；不要修改 ORFS 原始结果或把预测当作本地验收。没有 DC 反馈且未要求校准时，照常执行 ORFS。
 

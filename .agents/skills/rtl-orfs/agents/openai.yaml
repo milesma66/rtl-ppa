@@ -1,0 +1,13 @@
+interface:
+  display_name: RTL ORFS
+  short_description: 微架构探索与 PPA 迭代，含 ORFS 综合、功耗、时序和等价验证
+  default_prompt: 使用 $rtl-orfs 分析设计约束，按任务范围探索微架构或执行等价优化，验证并比较 PPA。
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true
