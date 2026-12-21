@@ -13,7 +13,7 @@ description: 用于 SystemVerilog / Verilog RTL 开发、微架构设计空间�
 
 - **单次评估或指定小修**。直接做请求的分析、lint、验证、综合或修复。跳过架构枚举和多轮台账。
 - **限定等价的优化**。锁定观察点和逐拍承诺，允许重组内部计算。多轮任务执行[候选与停滞规则](references/optimization-policy.md)。用户仅锁定接口行为时，不自动冻结全部内部状态。
-- **开放式设计或 PPA 重构**。把已有架构视为基线。先读[架构探索与台账](references/architecture-exploration.md)和[候选与停滞规则](references/optimization-policy.md)。有选择空间时先比较至少三种实质不同的方案，用低成本实验筛选，再实现有竞争力的方案。允许重构且要求实现时，至少实测一个独立可行替代结构。记录受约束排除的方案。每轮对照私有台账；连续两轮全局裕量无实质改善、同锥局部修改三轮、瓶颈反复迁移或收益停滞时，主动重审架构。
+- **开放式设计或 PPA 重构**。把已有架构视为基线。先读[架构探索与台账](references/architecture-exploration.md)和[候选与停滞规则](references/optimization-policy.md)。有选择空间时先比较至少三种实质不同的方案，用低成本实验筛选，再实现有竞争力的方案。允许重构且要求实现时，至少实测一个独立可行替代结构。记录受约束排除的方案。多目标时明确哪些是硬约束、哪些决定排序。时序达标后仍须按实际完成量和单位能耗评估与任务有关的取舍。每轮对照私有台账；连续两轮全局裕量无实质改善、同锥局部修改三轮、瓶颈反复迁移或收益停滞时，主动重审架构。
 - **诊断实验**。按正式、诊断分别留存配置、激励和报告索引，注明偏离的假设及影响。只读评审也要分列两组记录，缺项标待补。若多个条件同时变化，说明无法单独归因，并逐项提出以正式配置为基线、每次只改变一个条件的复查方案。正式候选始终遵守硬约束，不得以诊断结果申报达标。
 
 按目标读取下列指南，可同时适用。执行用户要求的实现与测试，不以列出构想结束优化任务。
@@ -23,7 +23,11 @@ description: 用于 SystemVerilog / Verilog RTL 开发、微架构设计空间�
 - 面积、存储或功耗任务读[面积与功耗架构](references/area-power-architecture.md)，检查数据生命周期、状态冗余和无效活动。
 - 实现变更或验证任务按[验证模式](references/verification.md)确定参考模型、观察点和证明义务。保留下方严格检查。
 
+默认独立使用项目流程或 ORFS。仅当用户明确要求或项目明确指定用 `rtl-eval` 做本次评测时，读[可选统一评测](references/rtl-eval.md)。工具已安装、发现配置文件或使用多代理均不触发切换。其余任务无需探测、安装或调用它，也无需加载 DSE。
+
 ## 综合前的严格语法与 lint 检查（必过）
+
+单独审阅 lint 时，以一行标明版本、入口、顶层、展开配置（清单顺序、include、宏、参数）、日志与退出码，缺项标明。失败或未完成时，同时写明「禁止综合、禁止交付」和解除阻塞的条件，不因此追加任务。
 
 1. 综合前对每个待综合版本做严格 lint。修改并交付 RTL 时，交付前对最终版重跑严格 lint。若分轮评估修改版，首次请求就列出这两个检查时点。单次只读评估可复用输入与配置完全匹配的完整检查记录。
    优先用项目现有的严格 lint；没有时用 Verilator 执行 SystemVerilog 解析、顶层展开和 lint。使用与综合相同的 RTL 文件顺序、顶层、include、define、参数及必要的 IP 接口声明；检查本次实际交付的配置，不用单文件解析代替完整展开。
@@ -36,8 +40,9 @@ description: 用于 SystemVerilog / Verilog RTL 开发、微架构设计空间�
 1. 优先使用项目已有入口；没有时，在可用且固定版本的 ORFS 环境中配置 `DESIGN_CONFIG`。不要复制 ORFS 的内部 Tcl 或另建一套综合流程。
 2. 沿用项目 PDK、Vt 和角。没有项目指定时，新 ASAP7 基准使用 ORFS 原生 7.5T RVT TT：`PLATFORM=asap7`、`ASAP7_USE_VT=RVT`、`CORNER=TC`。不要依赖 ORFS 的默认角。6T 仅用于项目明确指定或复现旧结果；迁移时重跑 7.5T 基线。
 3. 使用真实的 `DESIGN_NAME`、有序 `VERILOG_FILES`、`SDC_FILE`，以及项目需要的 include、define 和参数。用绝对路径，或遵循项目自己的路径约定。先检查实际工具和 ORFS 版本、有效 Liberty 与约束。分别保留基线和候选的结果，必要时使用不同 `FLOW_VARIANT`。
-4. `make -C "$ORFS_ROOT/flow" DESIGN_CONFIG="$config" synth` 生成 `1_2_yosys.v`；`synth-report` 依赖综合并生成综合后报告（通常为 `1_Post_synthesis.rpt`）。检查 setup/hold、WNS/TNS、关键路径、单元面积、未约束路径和库的单位；缺失的数据不要猜。基线和候选使用同样的库、工具、约束、阶段及评估规则，并留存实际命令、版本、输入及报告。
+4. 查固定版本的 Makefile。支持 `synth-report` 时，用 `make -C "$ORFS_ROOT/flow" DESIGN_CONFIG="$config" synth-report` 生成网表和综合后报告。若无此目标且 `synth` 还会生成 ODB，仅需网表时按实际规则直接构建 `make -C "$ORFS_ROOT/flow" DESIGN_CONFIG="$config" "$results_dir/1_2_yosys.v"`（路径与该配置、variant 展开后的 `RESULTS_DIR` 一致）。用综合面积报告和项目 STA，或同库、同 SDC 的 OpenSTA 读入网表分析。检查 setup/hold、WNS/TNS、关键路径、单元面积、未约束路径和库的单位；缺失的数据不要猜。基线和候选使用同样的库、工具、约束、阶段及评估规则，并留存实际命令、版本、输入及报告。
 5. 根据理论差距、模型、全局及分组路径、单元构成、活动和目标库反馈选择候选。先看架构级取舍，再按单因素实验归因。检查瓶颈迁移及上下游负载，保持可回退版本。禁止放宽约束、隐藏路径或改动评估口径来达标。
+6. 网表或报告缺失时从日志定位首个失败步骤，保留其输入、命令及退出信息，缺失项不计为零。ABC 映射失败时查首条错误及上游输入，保留映射脚本、中间网表、库和工具版本，缩小复现范围。仅有末尾输出文件缺失不能认定根因。换工具版本、映射步骤或计时引擎的结果单列为诊断。正式流程若变更，对所有参与比较的版本重新建立同口径结果。
 
 ## 本地 DC 校准（有反馈时）
 
@@ -45,14 +50,14 @@ description: 用于 SystemVerilog / Verilog RTL 开发、微架构设计空间�
 
 ## 综合后平均功耗
 
-优先用**与报告网表匹配**的 VCD 或 SAIF。用项目门级仿真入口（没有时可用兼容的仿真器和同库的功能模型）在相同激励、频率、复位/空闲处理及统计窗口下，对每版综合网表分别生成活动文件。ORFS 读取活动，不负责生成活动文件。
+优先用**与报告网表匹配**的 VCD 或 SAIF。用项目门级仿真入口（没有时可用兼容的仿真器和同库的功能模型）在相同激励、频率、复位/空闲处理及统计窗口下，对每版综合网表分别生成活动文件。先检查当前版本的报告脚本是否支持相应活动参数。支持时例如
 
 ```bash
 make -C "$ORFS_ROOT/flow" DESIGN_CONFIG="$config" synth-report \
   VCD_FILE="$vcd" POWER_FILE_SCOPE=tb/dut
 ```
 
-SAIF 则传 `SAIF_FILE="$saif"`，不要同时传两种格式。保持和生成综合网表相同的设计配置和 variant。检查日志中的活动标注、DUT scope、时钟、关键节点和覆盖率；零标注或覆盖不足时不要把结果作为工作负载功耗。报告 internal、switching、leakage、total，并注明这是无布线提取寄生的综合后估算。没波形时可单报默认活动粗估，不能与波形驱动结果混作同口径比较。
+支持 SAIF 时改传 `SAIF_FILE="$saif"`，不要同时传两种格式。缺少该报告入口时，用项目批准的功耗入口或支持相应格式的 STA 工具显式读取活动并报告功耗。即使只请求补测，也要列明每版网表、生成它的设计配置与 `FLOW_VARIANT`、同库功能模型及匹配的活动文件。检查日志中的活动标注、DUT scope、时钟、关键节点和覆盖率；零标注或覆盖不足时不要把结果作为工作负载功耗。报告 internal、switching、leakage、total，并注明这是无布线提取寄生的综合后估算。没波形时可单报默认活动粗估，不能与波形驱动结果混作同口径比较。
 
 ## 功能回归与等价验证
 
@@ -71,6 +76,6 @@ SAIF 则传 `SAIF_FILE="$saif"`，不要同时传两种格式。保持和生成�
 ## 上游接口
 
 - [ORFS Makefile](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/flow/Makefile)
-- [ORFS 综合报告](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/flow/scripts/synth_metrics.tcl)
-- [ORFS 功耗与活动标注](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/flow/scripts/report_metrics.tcl)
+- [ORFS 综合脚本](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/flow/scripts/synth.tcl)
+- [ORFS 变量与路径](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/flow/scripts/variables.mk)
 - [Yosys SAT](https://github.com/YosysHQ/yosys/blob/main/passes/sat/sat.cc)
