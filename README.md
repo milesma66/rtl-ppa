@@ -71,3 +71,7 @@
 | 筛选候选，判断何时重审架构 | [优化与退出规则](.agents/skills/rtl-orfs/references/optimization-policy.md) |
 | 选择观察点与证明方法 | [功能与等价验证](.agents/skills/rtl-orfs/references/verification.md) |
 | 用目标工艺实测校准候选排序 | [本地 DC 反馈校准](.agents/skills/rtl-orfs/references/dc-correlation.md) |
+
+## 守护测试
+
+运行 `python3 -B -m unittest discover -s tests -v` 检查技能包、评测边界和案例投放。参见[测试说明](tests/README.md)运行独立 ORFS 综合与 STA，以及 40 个基础案例和 9 个专项案例的模型回归。测试代码位于技能目录外，使用技能时无需安装。
