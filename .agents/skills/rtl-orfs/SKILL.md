@@ -1,11 +1,11 @@
 ---
 name: rtl-orfs
-description: 用于 SystemVerilog / Verilog RTL 开发、微架构设计空间探索（DSE）、性能建模、吞吐与延迟优化、ASIC 时序收敛和 PPA 迭代。支持按项目流程或 ORFS 执行严格 lint、综合与全局时序面积评估、VCD/SAIF 平均功耗、功能回归、Yosys SAT 属性与等价检查，以及本地 Synopsys DC 反馈校准。适用于新设计、结构重构、局部修复和单次评估。
+description: 用于 SystemVerilog / Verilog RTL 开发、时序收敛、微架构设计空间探索（DSE）和 PPA 迭代。优先适配 Synopsys Design Compiler + PrimeTime 与实际晶圆厂 Liberty/SDC/RC 工艺数据；支持严格 lint、功能回归、等价检查、关键路径分析、setup/hold、多模式多角评估及可追溯的 RTL 增量优化。ORFS/Yosys 仅作为明确授权的开源代理流程，不作为目标工艺验收依据。
 ---
 
-# RTL / ORFS
+# RTL / Synopsys DC + PrimeTime
 
-以项目现有的顶层、文件列表及顺序、宏、参数、库、时钟约束和验证入口为准。保持逐周期接口约定、复位、握手与延迟，除非任务明确变更。默认只走到综合，不进入 floorplan、placement、CTS 或 routing。
+以项目现有的顶层、文件列表及顺序、宏、参数、目标工艺库、RC corner、SDC、operating condition、时钟与验证入口为准。用户已指定的默认目标流程为 Synopsys Design Compiler（DC）综合 + PrimeTime（PT）静态时序分析，使用项目实际晶圆厂库和约束。保持逐周期接口约定、复位、握手与延迟，除非任务明确变更。默认 RTL 优化评估止于 DC 综合及 PT 时序分析；若没有布局布线寄生数据，必须明确标记为 pre-layout/estimated，不得称为 signoff timing。不得自行替换 PDK、库、角、SDC 或 RC 设置。
 
 ## 先选任务范围
 
@@ -23,7 +23,7 @@ description: 用于 SystemVerilog / Verilog RTL 开发、微架构设计空间�
 - 面积、存储或功耗任务读[面积与功耗架构](references/area-power-architecture.md)，检查数据生命周期、状态冗余和无效活动。
 - 实现变更或验证任务按[验证模式](references/verification.md)确定参考模型、观察点和证明义务。保留下方严格检查。
 
-默认独立使用项目流程或 ORFS。仅当用户明确要求或项目明确指定用 `rtl-eval` 做本次评测时，读[可选统一评测](references/rtl-eval.md)。工具已安装、发现配置文件或使用多代理均不触发切换。其余任务无需探测、安装或调用它，也无需加载 DSE。
+默认使用项目指定的 Synopsys DC + PrimeTime 流程。时序优化任务必须读取[Synopsys 时序优化流程](references/synopsys-timing-flow.md)，并结合[信息可用时刻与流水级](references/microarchitecture-timing.md)及[候选与停滞规则](references/optimization-policy.md)。只有用户明确要求或项目明确指定时，才使用 ORFS/Yosys 作为代理或交叉检查；代理结果不得替代目标工艺 DC/PT 验收。仅当用户明确要求或项目明确指定用 rtl-eval 做本次评测时，读[可选统一评测](references/rtl-eval.md)。
 
 ## 综合前的严格语法与 lint 检查（必过）
 
@@ -35,18 +35,30 @@ description: 用于 SystemVerilog / Verilog RTL 开发、微架构设计空间�
 3. **语法或展开错误、未豁免 warning 都阻止进入综合及交付。** 尤其修复位宽截断或扩展、符号不匹配、隐式网线、端口漏接、未驱动或多驱动、组合环路、意外 latch 和不完整赋值。不用 `-Wno-fatal`、全局关警告或额外黑盒来凑通过。确有意图或无法改动的依赖，只接受按诊断类别和位置限定、带理由的项目豁免；不为语法/展开错误开豁免。现有入口若只打印 warning，也要检查日志，不能仅凭退出码放行。
 4. 缺少工具、依赖或前端不支持时，尝试项目批准的兼容前端；仍无法完整检查就标为「lint 未完成」，不要把综合、仿真或 formal 当作替代，也不要报告通过。
 
-## 综合与比较
+## Synopsys DC 综合与比较（默认目标流程）
 
-1. 优先使用项目已有入口；没有时，在可用且固定版本的 ORFS 环境中配置 `DESIGN_CONFIG`。不要复制 ORFS 的内部 Tcl 或另建一套综合流程。
-2. 沿用项目 PDK、Vt 和角。没有项目指定时，新 ASAP7 基准使用 ORFS 原生 7.5T RVT TT：`PLATFORM=asap7`、`ASAP7_USE_VT=RVT`、`CORNER=TC`。不要依赖 ORFS 的默认角。6T 仅用于项目明确指定或复现旧结果；迁移时重跑 7.5T 基线。
-3. 使用真实的 `DESIGN_NAME`、有序 `VERILOG_FILES`、`SDC_FILE`，以及项目需要的 include、define 和参数。用绝对路径，或遵循项目自己的路径约定。先检查实际工具和 ORFS 版本、有效 Liberty 与约束。分别保留基线和候选的结果，必要时使用不同 `FLOW_VARIANT`。
-4. 查固定版本的 Makefile。支持 `synth-report` 时，用 `make -C "$ORFS_ROOT/flow" DESIGN_CONFIG="$config" synth-report` 生成网表和综合后报告。若无此目标且 `synth` 还会生成 ODB，仅需网表时按实际规则直接构建 `make -C "$ORFS_ROOT/flow" DESIGN_CONFIG="$config" "$results_dir/1_2_yosys.v"`（路径与该配置、variant 展开后的 `RESULTS_DIR` 一致）。用综合面积报告和项目 STA，或同库、同 SDC 的 OpenSTA 读入网表分析。检查 setup/hold、WNS/TNS、关键路径、单元面积、未约束路径和库的单位；缺失的数据不要猜。基线和候选使用同样的库、工具、约束、阶段及评估规则，并留存实际命令、版本、输入及报告。
-5. 根据理论差距、模型、全局及分组路径、单元构成、活动和目标库反馈选择候选。先看架构级取舍，再按单因素实验归因。检查瓶颈迁移及上下游负载，保持可回退版本。禁止放宽约束、隐藏路径或改动评估口径来达标。
-6. 网表或报告缺失时从日志定位首个失败步骤，保留其输入、命令及退出信息，缺失项不计为零。ABC 映射失败时查首条错误及上游输入，保留映射脚本、中间网表、库和工具版本，缩小复现范围。仅有末尾输出文件缺失不能认定根因。换工具版本、映射步骤或计时引擎的结果单列为诊断。正式流程若变更，对所有参与比较的版本重新建立同口径结果。
+1. 优先调用项目已有的 DC Tcl/Makefile/脚本入口；先检查 DC 版本、许可证可用性、启动脚本、顶层、RTL 文件顺序、include/define/参数、目标库与链接库。不得凭空编写一套与项目不兼容的综合流程。
+2. 使用项目真实的晶圆厂 .db/.lib、PVT corner、operating condition、RC corner、wire-load 或 physical/topographical 设置。保留原始配置；不猜测工艺节点、库名、corner、单位或 operating condition。
+3. 使用与项目实现流程一致的 SDC。核查 clocks/generated clocks、clock latency/uncertainty、input/output delays、input transition/drive、output load、false/multicycle/max/min delay、case analysis、clock groups、max transition/capacitance/fanout 等。报告 unconstrained endpoints、未定义时钟、异常路径覆盖和约束冲突。不得为了让 WNS 变好而放宽约束、添加未经设计负责人确认的 false path/multicycle 或隐藏路径。
+4. 先建立 baseline：记录 RTL 输入哈希、文件顺序、宏参数、DC 版本、库与 corner、SDC 哈希、综合选项、约束检查、面积及 timing reports。候选与 baseline 必须使用同一配置和同一评估阶段。
+5. 使用项目批准的 DC compile/optimization 入口（例如项目既有的 compile_ultra 流程；不假设所有版本/许可证都支持相同选项）。保留完整 Tcl、日志、退出码、综合网表、约束和报告。至少收集项目适用的 report_timing、report_qor、report_area、report_constraint，并保存多条 max-delay 路径而不只看单条最差路径。
+6. 对 timing-first 任务，按 setup WNS/TNS、path group、startpoint/endpoint、data arrival/required time、cell/net delay、逻辑级数、slew、capacitance、fanout、buffer、cell sizing 和相邻路径组分析。检查 max transition/capacitance/fanout 设计规则；同步检查 hold/min-delay 是否被破坏。WNS 改善不能掩盖 TNS、违例端点数或其他角恶化。
+7. 如果项目具备 DC Topographical/physical-aware 综合并已授权使用，按项目既有流程运行并明确标注其估算寄生模型；否则普通 DC pre-layout 结果只作为综合阶段估计，不冒充布线后时序。
+8. 任何配置、工具版本、库、角、SDC、compile 选项或分析阶段变化，都必须单独标注；若要比较 PPA，需对所有候选用同一口径重跑。报告缺失或路径未约束时不得推断为零违例或通过。
+
+## PrimeTime 静态时序分析（默认时序评估工具）
+
+1. 使用与 DC 候选匹配的综合网表、.db 库、SDC、operating condition、RC corner 和项目 PT Tcl。若已有 SPEF/SDF 或项目规定的寄生数据，按项目流程反标；没有寄生数据时明确标注 ideal/wire-load/estimated net delay 的分析口径。
+2. PT 评估必须检查时钟与约束完整性、未约束路径、path groups、max/setup 与 min/hold。至少保存全局摘要及多条关键路径报告，按项目场景覆盖所有要求的 mode/corner；不能只报告单一 corner 的最好结果。
+3. 对 setup 路径记录 startpoint、endpoint、path group、launch/capture clock、required/arrival、slack、cell delay、net delay、slew、capacitance、fanout、cell sequence、逻辑级数及可用的 derate/variation 信息。分清 cell delay 与 net delay；只有有寄生或物理证据时才把问题归因于布线。
+4. 对 timing-first 优化，优先定位可由 RTL 改善的逻辑锥：串行依赖、晚到控制、宽 mux/priority chain、比较/归约深度、高扇出广播、重复译码、算术进位链、跨层级逻辑等。不要把纯物理 net delay、clock skew、SI/crosstalk 或不合理约束误判为 RTL 逻辑问题。
+5. 记录全局 setup WNS/TNS、违例路径数、最差路径及多个 near-critical paths；同时记录 hold WNS/TNS、hold violations、recovery/removal、clock-gating checks、max transition/capacitance/fanout、unconstrained endpoints。若项目定义多模式多角，逐场景报告并按项目 signoff 规则判断，不跨场景取最好值代替最差要求。
+6. DC 与 PT 数值可能因分析设置、寄生、SI、derate、variation、clock modeling 或工具选项而不同。DC 用于综合优化反馈；PT 按项目规定的分析精度作为时序评估依据。比较时先对齐网表、库、SDC、corner、RC、mode 和 parasitic 状态。
+7. 没有 post-route SPEF/项目 signoff 环境时，报告应写明 pre-layout estimate 或 post-synthesis STA，不能宣称完成最终 timing signoff。
 
 ## 本地 DC 校准（有反馈时）
 
-有本地 DC 反馈或明确要求对照目标工艺时，先读 [dc-correlation](references/dc-correlation.md)。每次回传先追加到项目私有反馈记录；新任务或下一轮选候选前先读取并引用相关记录，用匹配的 A/B 数据逐级归因、预估 DC 收益并重排候选。只跑云端代理与本地目标库两侧，不加跑 DC + ASAP7。缺少配对证据时标为未校准；不要修改 ORFS 原始结果或把预测当作本地验收。没有 DC 反馈且未要求校准时，照常执行 ORFS。
+有本地 DC/PT 反馈时，先读 [dc-correlation](references/dc-correlation.md)。在本用户环境中，DC + 目标工艺库是默认综合流程，PT 是默认时序评估流程，不再把云端 ORFS + ASAP7 当作主基准。反馈记录用于跨轮候选排序和归因；敏感报告仅保存在授权私有位置。若额外使用 ORFS/Yosys 代理，必须单独标注，不能替代 DC/PT 实测。
 
 ## 综合后平均功耗
 
@@ -75,7 +87,7 @@ make -C "$ORFS_ROOT/flow" DESIGN_CONFIG="$config" synth-report \
 
 ## 上游接口
 
-- [ORFS Makefile](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/flow/Makefile)
-- [ORFS 综合脚本](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/flow/scripts/synth.tcl)
-- [ORFS 变量与路径](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/flow/scripts/variables.mk)
-- [Yosys SAT](https://github.com/YosysHQ/yosys/blob/main/passes/sat/sat.cc)
+- [Synopsys Design Compiler](https://www.synopsys.com/implementation-and-signoff/rtl-synthesis-test/design-compiler.html)
+- [Synopsys PrimeTime](https://www.synopsys.com/implementation-and-signoff/signoff/primetime.html)
+- [PrimeTime 数据表](https://www.synopsys.com/content/dam/synopsys/implementation%26signoff/datasheets/primetime-ds.pdf)
+- [ORFS](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts)（仅作为用户明确要求的开源代理流程）
